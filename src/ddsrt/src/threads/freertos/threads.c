@@ -357,16 +357,19 @@ ddsrt_thread_create(
   dds_return_t rc;
   TaskHandle_t task;
   UBaseType_t prio;
-  /* xTaskCreate's usStackDepth is in WORDS, so the default must be a word
-     count (configMINIMAL_STACK_SIZE), NOT MIN_STACK_SIZE (which is that value
-     times WORD_SIZE, i.e. a BYTE count). Passing the byte count as a word
-     count over-allocated every thread stack 4x (8 KiB instead of 2 KiB);
-     with the small 96 KiB FreeRTOS heap on S32Z2 that exhausted the heap
-     after ~2 of CycloneDDS' ~5 ddsi_start worker threads, so the 3rd
-     xTaskCreate failed -> create_thread_int -> DDS_FATAL -> abort(). The
-     attr->stackSize override below is in bytes and is still compared against
-     MIN_STACK_SIZE (bytes) and converted to words before use. Local patch. */
-  uint16_t size = configMINIMAL_STACK_SIZE;
+  /* xTaskCreate's usStackDepth is in WORDS. This is the default DDS worker
+     stack: CycloneDDS does not set attr->stackSize for its internal threads
+     (gc/recv/dq.builtin/dq.user/tev/lease/...), so they all fall back to it.
+     History: upstream passed MIN_STACK_SIZE (a BYTE count) as a word count,
+     over-allocating 4x (8 KiB); on the old 96 KiB heap that exhausted the heap
+     at the 3rd worker -> abort(), so it was cut to configMINIMAL_STACK_SIZE
+     (2 KiB words). But 2 KiB is too small once the controller runs for real:
+     the "tev" timed-event thread overflowed at a deep blocking call
+     (xQueueSemaphoreTake -> vPortYield) and resumed into a corrupted context
+     -> undefined-instruction spin. Now that ucHeap lives in the 7 MiB int_sram
+     region (heap_in_sram.ld, ~2.8 MiB free), use a generous 16 KiB default.
+     attr->stackSize (bytes) still overrides, compared against MIN_STACK_SIZE. */
+  uint16_t size = 4096U; /* 16 KiB default DDS worker stack (was 2 KiB) */
   thread_context_t *ctx = NULL;
 
   assert(thread != NULL);
