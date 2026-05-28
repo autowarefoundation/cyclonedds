@@ -407,7 +407,12 @@ ddsrt_thread_create(
     ctx->func = start_routine;
     ctx->arg = arg;
 
-    if (pdPASS != xTaskCreate(
+    /* S32Z2 / ARM_CR52_GIC: FPU-using DDS threads (sample handling, QoS/NEON,
+       Eigen) need a per-task FPU context whose pointer lives in TLS[0]. Only
+       xTaskCreateFpu reserves that area and sets TLS[0]; plain xTaskCreate
+       leaves it NULL, so the port's lazy-FPU undefined-instruction handler
+       restores from a NULL context and data-/prefetch-aborts. Local patch. */
+    if (pdPASS != xTaskCreateFpu(
           &thread_start_routine, name, size, ctx, prio, &task))
     {
       thread_context_destroy(ctx);
