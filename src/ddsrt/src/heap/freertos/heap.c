@@ -21,7 +21,15 @@
 #include <string.h>
 #include "dds/ddsrt/heap.h"
 
-static const size_t ofst = sizeof(size_t);
+/* The size header must occupy a full alignment unit, not just sizeof(size_t).
+   pvPortMalloc returns portBYTE_ALIGNMENT-aligned memory; offsetting the user
+   pointer by only sizeof(size_t) (4 on 32-bit) drops every allocation to 4-byte
+   alignment, which data-aborts 8-byte-aligned accesses the compiler emits for
+   such memory -- e.g. NEON "vst1.64 {d16-d17},[rN:64]" in ddsi_xqos_copy on
+   Cortex-R52. Round the header up so the returned pointer keeps the heap's
+   alignment. */
+static const size_t ofst =
+    (sizeof(size_t) + portBYTE_ALIGNMENT - 1) & ~(size_t)(portBYTE_ALIGNMENT - 1);
 
 void *ddsrt_malloc_s(size_t size)
 {
