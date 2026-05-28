@@ -357,7 +357,16 @@ ddsrt_thread_create(
   dds_return_t rc;
   TaskHandle_t task;
   UBaseType_t prio;
-  uint16_t size = MIN_STACK_SIZE;
+  /* xTaskCreate's usStackDepth is in WORDS, so the default must be a word
+     count (configMINIMAL_STACK_SIZE), NOT MIN_STACK_SIZE (which is that value
+     times WORD_SIZE, i.e. a BYTE count). Passing the byte count as a word
+     count over-allocated every thread stack 4x (8 KiB instead of 2 KiB);
+     with the small 96 KiB FreeRTOS heap on S32Z2 that exhausted the heap
+     after ~2 of CycloneDDS' ~5 ddsi_start worker threads, so the 3rd
+     xTaskCreate failed -> create_thread_int -> DDS_FATAL -> abort(). The
+     attr->stackSize override below is in bytes and is still compared against
+     MIN_STACK_SIZE (bytes) and converted to words before use. Local patch. */
+  uint16_t size = configMINIMAL_STACK_SIZE;
   thread_context_t *ctx = NULL;
 
   assert(thread != NULL);
@@ -380,8 +389,9 @@ ddsrt_thread_create(
     return DDS_RETCODE_BAD_PARAMETER;
   }
 
-  /* Stack size is quietly increased to match at least the minimum. */
-  if (attr->stackSize > size) {
+  /* Stack size is quietly increased to match at least the minimum.
+     attr->stackSize is in bytes; MIN_STACK_SIZE is the minimum in bytes. */
+  if (attr->stackSize > MIN_STACK_SIZE) {
     size = (uint16_t)(attr->stackSize / WORD_SIZE);
     if (attr->stackSize % WORD_SIZE) {
       size++;
